@@ -8,7 +8,8 @@ REM
 REM Параметры:
 REM   %1 - каталог с XML-файлами расширения
 REM   %2 - имя расширения
-REM   %3 - (опционально) "skipdbupdate" для пропуска обновления БД
+REM   %3 - (опционально) список файлов через запятую ИЛИ "skipdbupdate"
+REM   %4 - (опционально) "skipdbupdate" для пропуска обновления БД
 REM
 REM По умолчанию после загрузки выполняется обновление расширения в БД.
 REM
@@ -24,19 +25,28 @@ if not exist ".1c-devbase.bat" (
 call .\.1c-devbase.bat
 
 if "%~2"=="" (
-    echo Использование: load-extension.bat ^<XML_DIR^> ^<EXT_NAME^> [skipdbupdate]
+    echo Использование: load-extension.bat ^<XML_DIR^> ^<EXT_NAME^> [FILES] [skipdbupdate]
     echo.
     echo Примеры:
     echo   Загрузка + обновление БД:      load-extension.bat "src\cfe\МоёРасширение" "МоёРасширение"
     echo   Загрузка БЕЗ обновления БД:    load-extension.bat "src\cfe\МоёРасширение" "МоёРасширение" skipdbupdate
+    echo   Частичная загрузка:            load-extension.bat "src\cfe\МоёРасширение" "МоёРасширение" "CommonModules/Мод1/Ext/Module.bsl"
     exit /b 1
 )
 
 set "XML_DIR=%~1"
 set "EXT_NAME=%~2"
+set "FILES="
 set "SKIP_UPDATE=0"
 
+REM Разбираем параметры: %3 может быть FILES или "skipdbupdate", %4 - только "skipdbupdate"
 if /i "%~3"=="skipdbupdate" (
+    set "SKIP_UPDATE=1"
+) else if not "%~3"=="" (
+    set "FILES=%~3"
+)
+
+if /i "%~4"=="skipdbupdate" (
     set "SKIP_UPDATE=1"
 )
 
@@ -59,6 +69,12 @@ echo Загрузка расширения...
 echo   Источник: %XML_DIR%
 echo   Расширение: %EXT_NAME%
 
+set "LOAD_PARAMS="
+if not "!FILES!"=="" (
+    set LOAD_PARAMS=-files "!FILES!" -Format Hierarchical
+    echo   Файлы: !FILES!
+)
+
 REM Добавляем обновление БД если не указан skipdbupdate
 set "UPDATE_PARAMS="
 if "%SKIP_UPDATE%"=="0" (
@@ -68,7 +84,7 @@ if "%SKIP_UPDATE%"=="0" (
     echo   Обновление БД: нет
 )
 
-"%ONEC_PATH%" DESIGNER !IB_PARAMS! !AUTH_PARAMS! /DisableStartupDialogs /LoadConfigFromFiles "%XML_DIR%" -Extension "%EXT_NAME%" -updateConfigDumpInfo !UPDATE_PARAMS!
+"%ONEC_PATH%" DESIGNER !IB_PARAMS! !AUTH_PARAMS! /DisableStartupDialogs /LoadConfigFromFiles "%XML_DIR%" -Extension "%EXT_NAME%" !LOAD_PARAMS! -updateConfigDumpInfo !UPDATE_PARAMS!
 
 if %ERRORLEVEL% equ 0 (
     echo Загрузка завершена успешно

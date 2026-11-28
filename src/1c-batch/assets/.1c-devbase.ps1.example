@@ -26,3 +26,14 @@ $ONEC_BASE   = "erp_dev"
 # === Авторизация ===
 $ONEC_USER     = "Администратор"
 $ONEC_PASSWORD = ""
+
+# === Хранилище конфигурации (для repo-update / repo-lock / repo-commit / repo-unlock) ===
+# Путь: каталог файлового хранилища или tcp://сервер/имя
+# $ONEC_REPO_PATH     = "tcp://repo-server/erp_dev"
+# $ONEC_REPO_USER     = "Разработчик"
+# $ONEC_REPO_PASSWORD = ""
+
+# Хранилища расширений (по имени расширения). User/Password можно не указывать — берутся основные.
+# $ONEC_REPO_EXT = @{
+#     'МоёРасширение' = @{ Path = "tcp://repo-server/erp_dev_ext"; User = "Разработчик"; Password = "" }
+# }
