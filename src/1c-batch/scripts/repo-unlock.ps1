@@ -1,39 +1,36 @@
 ﻿# Отмена захвата объектов в хранилище.
-# Использование: repo-unlock.ps1 -Objects <список> [-Extension <имя>] [-Force]
-#   -Objects   — объекты через запятую: полные имена или пути из XML-выгрузки (как в repo-lock.ps1)
-#   -Extension — (опционально) имя расширения; не указано — основная конфигурация
-#   -Force     — (опционально) отменить захват изменённых объектов. ЛОКАЛЬНЫЕ ИЗМЕНЕНИЯ ТЕРЯЮТСЯ:
-#                в конфигурацию возвращается версия из хранилища. Без -Force изменённый объект
-#                не освобождается (ошибка «Объект ... был изменен»).
+# Использование: repo-unlock.ps1 -Objects <имена> [-Force] [-XmlDir <папка>] [-WithChildren] [-Extension <имя>]
+#   -Objects   — имена через запятую: Catalog.Валюты, Catalog.Валюты.Form.ФормаЭлемента
+#   -Force     — (опционально) отменить и для изменённых объектов: в базу возвращается версия из хранилища,
+#                ЛОКАЛЬНЫЕ ИЗМЕНЕНИЯ В БАЗЕ ТЕРЯЮТСЯ. Без -Force изменённый объект не освобождается.
+#   -XmlDir    — (опционально) с -Force: после отмены — инкрементальная выгрузка в папку
+#   -WithChildren — (опционально) вместе с подчинёнными, как при захвате с -WithChildren
+#   -Extension — (опционально) расширение; не указано — основная конфигурация
 # Список обязателен: без него платформа отменила бы захват всех объектов.
-# Требует .1c-devbase.ps1 (база + хранилище) в текущем каталоге.
+# Требует .1c-devbase.ps1 (база + хранилище).
 param(
 	[Parameter(Mandatory)][string]$Objects,
-	[string]$Extension,
-	[switch]$Force
+	[switch]$Force,
+	[string]$XmlDir,
+	[switch]$WithChildren,
+	[string]$Extension
 )
 . "$PSScriptRoot\_common.ps1"
 . (Get-DevBasePath)
 
-$repo = Get-RepoArgs $Extension
-$tmp = New-TempDir
-try {
-	Write-Host 'Отмена захвата объектов в хранилище...'
-	if ($Extension) { Write-Host "  Расширение: $Extension" }
-	$cmd = @('/ConfigurationRepositoryUnlock', '-objects', (New-RepoObjectsFile $Objects $tmp))
-	if ($Force) { $cmd += '-force'; Write-Host '  С потерей локальных изменений: да' }
-	if ($Extension) { $cmd += @('-Extension', $Extension) }
+Write-Host 'Отмена захвата объектов в хранилище...'
+if ($Extension) { Write-Host "  Расширение: $Extension" }
+$extra = @()
+if ($Force) { $extra += '-force'; Write-Host '  С потерей изменений в базе: да' }
+$code = Invoke-RepoOperation '/ConfigurationRepositoryUnlock' $Objects $Extension -WithChildren:$WithChildren -Extra $extra
+if ($code -eq 0) { Write-Host 'Отмена захвата завершена' } else { Write-Host 'Ошибка отмены захвата' }
 
-	$code = Invoke-Designer ($repo + $cmd)
-} finally {
-	Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+# С -Force база вернулась к версии хранилища — файлы надо догнать.
+if ($Force) {
+	if ($XmlDir) {
+		if ((Invoke-IncrementalDump $XmlDir $Extension) -ne 0) { exit 1 }
+	} else {
+		Write-NoDumpNote
+	}
 }
-
-if ($code -eq 0) {
-	Write-Host 'Отмена захвата завершена успешно'
-	exit 0
-} else {
-	Write-Host 'Ошибка отмены захвата'
-	Write-RepoErrorHint
-	exit 1
-}
+exit $code

@@ -33,7 +33,9 @@ $ONEC_PASSWORD = ""
 # $ONEC_REPO_USER     = "Разработчик"
 # $ONEC_REPO_PASSWORD = ""
 
-# Хранилища расширений (по имени расширения). User/Password можно не указывать — берутся основные.
+# Хранилища расширений, подключённых к хранилищу (по имени расширения).
+# User и Password не указаны — берутся основные. Пустой Password = "" означает «без пароля».
 # $ONEC_REPO_EXT = @{
-#     'МоёРасширение' = @{ Path = "tcp://repo-server/erp_dev_ext"; User = "Разработчик"; Password = "" }
+#     'МоёРасширение'    = @{ Path = "tcp://repo-server/erp_dev_ext" }
+#     'ДругоеРасширение' = @{ Path = "tcp://repo-server/other_ext"; User = "Иванов"; Password = "" }
 # }

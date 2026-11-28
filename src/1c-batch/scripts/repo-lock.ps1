@@ -1,43 +1,29 @@
-﻿# Захват объектов в хранилище (с получением актуальной версии объектов).
-# Использование: repo-lock.ps1 -Objects <список> [-Extension <имя>]
-#   -Objects   — объекты через запятую: полные имена («ОбщийМодуль.МойМодуль», «Конфигурация»)
-#                или пути из XML-выгрузки («CommonModules/МойМодуль/Ext/Module.bsl», «Configuration.xml»).
-#                Объект захватывается вместе с подчинёнными (формы, макеты, команды).
-#                Для добавления/удаления объектов захватывайте и корень: «Конфигурация».
-#   -Extension — (опционально) имя расширения; не указано — основная конфигурация
-# Список обязателен: без него платформа захватила бы ВСЮ конфигурацию.
-# Требует .1c-devbase.ps1 (база + хранилище) в текущем каталоге.
+﻿# Захват объектов в хранилище с получением их актуальной версии.
+# Использование: repo-lock.ps1 -Objects <имена> [-XmlDir <папка>] [-WithChildren] [-Extension <имя>]
+#   -Objects      — имена через запятую: Catalog.Валюты, Catalog.Валюты.Form.ФормаЭлемента, Configuration
+#   -XmlDir       — (опционально) папка выгрузки: после захвата — инкрементальная выгрузка в неё
+#   -WithChildren — (опционально) вместе с подчинёнными объектами на всю глубину
+#   -Extension    — (опционально) расширение; не указано — основная конфигурация
+# Результат по каждому объекту — в логе. Захват не атомарен: при коде 1 часть объектов может быть захвачена.
+# Требует .1c-devbase.ps1 (база + хранилище).
 param(
 	[Parameter(Mandatory)][string]$Objects,
+	[string]$XmlDir,
+	[switch]$WithChildren,
 	[string]$Extension
 )
 . "$PSScriptRoot\_common.ps1"
 . (Get-DevBasePath)
 
-$repo = Get-RepoArgs $Extension
-$tmp = New-TempDir
-try {
-	Write-Host 'Захват объектов в хранилище...'
-	if ($Extension) { Write-Host "  Расширение: $Extension" }
-	$cmd = @('/ConfigurationRepositoryLock', '-objects', (New-RepoObjectsFile $Objects $tmp), '-revised')
-	if ($Extension) { $cmd += @('-Extension', $Extension) }
+Write-Host 'Захват объектов в хранилище...'
+if ($Extension) { Write-Host "  Расширение: $Extension" }
+$code = Invoke-RepoOperation '/ConfigurationRepositoryLock' $Objects $Extension -WithChildren:$WithChildren -Extra @('-revised')
+if ($code -eq 0) { Write-Host 'Захват завершён' } else { Write-Host 'Захват завершён с ошибкой — смотрите строки лога по каждому объекту' }
 
-	$code = Invoke-Designer ($repo + $cmd)
-} finally {
-	Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-}
-
-# Версии объектов получаются из хранилища даже при неудачном захвате (например, объект занят другим).
-if ($script:LastDesignerLog -match 'получен из хранилища') {
-	Write-Host 'ВНИМАНИЕ: из хранилища получены более новые версии объектов.'
-	Write-Host 'XML-исходники этих объектов устарели — перед правкой выгрузите их: dump-config.ps1 <XML_DIR> update (или dump-extension.ps1)'
-}
-
-if ($code -eq 0) {
-	Write-Host 'Захват завершён успешно'
-	exit 0
+# Версии приходят и для объектов, которые захватить не удалось, — выгрузка нужна в любом случае.
+if ($XmlDir) {
+	if ((Invoke-IncrementalDump $XmlDir $Extension) -ne 0) { exit 1 }
 } else {
-	Write-Host 'Ошибка захвата'
-	Write-RepoErrorHint
-	exit 1
+	Write-NoDumpNote
 }
+exit $code

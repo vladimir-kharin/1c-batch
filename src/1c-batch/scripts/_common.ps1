@@ -47,10 +47,10 @@ function Get-AuthArgs {
 }
 
 function Format-ArgList {
-	# Массив с квотированием элементов, содержащих пробелы.
+	# Массив с квотированием элементов, содержащих пробелы или кавычки; кавычка внутри значения удваивается.
 	# Для Start-Process -NoNewWindow (CreateProcess) — корректно передаёт кириллицу.
 	param([Parameter(Mandatory)][string[]]$Items)
-	return ($Items | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } })
+	return ($Items | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '""') + '"' } else { $_ } })
 }
 
 function ConvertTo-ArgString {
@@ -98,29 +98,30 @@ function Invoke-Designer {
 # ============================================================
 # Хранилище конфигурации
 # ============================================================
+# Скрипты не знают устройства метаданных: имена объектов передаются платформе как есть,
+# что считается отдельным объектом хранилища — решает платформа (её ответ — в логе).
 
 function Get-RepoArgs {
-	# Параметры подключения к хранилищу: основной конфигурации или расширения.
-	# Настройки — в .1c-devbase.ps1:
-	#   $ONEC_REPO_PATH, $ONEC_REPO_USER, $ONEC_REPO_PASSWORD — хранилище основной конфигурации;
+	# Параметры подключения к хранилищу основной конфигурации или расширения (из .1c-devbase.ps1):
+	#   $ONEC_REPO_PATH, $ONEC_REPO_USER, $ONEC_REPO_PASSWORD — основная конфигурация;
 	#   $ONEC_REPO_EXT = @{ 'ИмяРасширения' = @{ Path = '...'; User = '...'; Password = '...' } }
-	#     — хранилища расширений (User/Password можно не указывать — берутся основные).
+	#     — расширения; User и Password можно не указывать — берутся основные.
 	param([string]$Extension)
 
 	$path = $ONEC_REPO_PATH; $user = $ONEC_REPO_USER; $pass = $ONEC_REPO_PASSWORD
 	if ($Extension) {
 		$ext = $null
-		if ($ONEC_REPO_EXT -is [hashtable]) { $ext = $ONEC_REPO_EXT[$Extension] }
+		if ($ONEC_REPO_EXT -is [System.Collections.IDictionary]) { $ext = $ONEC_REPO_EXT[$Extension] }
 		if (-not $ext -or -not $ext.Path) {
 			Write-Host "Ошибка: не задано хранилище расширения '$Extension' (`$ONEC_REPO_EXT в .1c-devbase.ps1)"
 			exit 1
 		}
 		$path = $ext.Path
-		if ($ext.ContainsKey('User'))     { $user = $ext.User }
-		if ($ext.ContainsKey('Password')) { $pass = $ext.Password }
+		if ($ext.Contains('User'))     { $user = $ext.User }
+		if ($ext.Contains('Password')) { $pass = $ext.Password }
 	}
 	if (-not $path) {
-		Write-Host 'Ошибка: не задан путь к хранилищу ($ONEC_REPO_PATH в .1c-devbase.ps1)'
+		Write-Host 'Ошибка: не задан адрес хранилища ($ONEC_REPO_PATH в .1c-devbase.ps1)'
 		exit 1
 	}
 	if (-not $user) {
@@ -132,105 +133,140 @@ function Get-RepoArgs {
 	return ,$a
 }
 
-# Каталог XML-выгрузки → тип объекта метаданных (для полного имени в списке объектов хранилища).
-$script:RepoTypeByFolder = @{
-	'AccountingRegisters' = 'AccountingRegister'; 'AccumulationRegisters' = 'AccumulationRegister'
-	'Bots' = 'Bot'; 'BusinessProcesses' = 'BusinessProcess'; 'CalculationRegisters' = 'CalculationRegister'
-	'Catalogs' = 'Catalog'; 'ChartsOfAccounts' = 'ChartOfAccounts'
-	'ChartsOfCalculationTypes' = 'ChartOfCalculationTypes'; 'ChartsOfCharacteristicTypes' = 'ChartOfCharacteristicTypes'
-	'CommandGroups' = 'CommandGroup'; 'CommonAttributes' = 'CommonAttribute'; 'CommonCommands' = 'CommonCommand'
-	'CommonForms' = 'CommonForm'; 'CommonModules' = 'CommonModule'; 'CommonPictures' = 'CommonPicture'
-	'CommonTemplates' = 'CommonTemplate'; 'Constants' = 'Constant'; 'DataProcessors' = 'DataProcessor'
-	'DefinedTypes' = 'DefinedType'; 'DocumentJournals' = 'DocumentJournal'; 'DocumentNumerators' = 'DocumentNumerator'
-	'Documents' = 'Document'; 'Enums' = 'Enum'; 'EventSubscriptions' = 'EventSubscription'
-	'ExchangePlans' = 'ExchangePlan'; 'ExternalDataSources' = 'ExternalDataSource'; 'FilterCriteria' = 'FilterCriterion'
-	'FunctionalOptions' = 'FunctionalOption'; 'FunctionalOptionsParameters' = 'FunctionalOptionsParameter'
-	'HTTPServices' = 'HTTPService'; 'InformationRegisters' = 'InformationRegister'; 'IntegrationServices' = 'IntegrationService'
-	'Languages' = 'Language'; 'PaletteColors' = 'PaletteColor'; 'Reports' = 'Report'; 'Roles' = 'Role'
-	'ScheduledJobs' = 'ScheduledJob'; 'Sequences' = 'Sequence'; 'SessionParameters' = 'SessionParameter'
-	'SettingsStorages' = 'SettingsStorage'; 'StyleItems' = 'StyleItem'; 'Styles' = 'Style'; 'Subsystems' = 'Subsystem'
-	'Tasks' = 'Task'; 'WebServices' = 'WebService'; 'WebSocketClients' = 'WebSocketClient'
-	'WSReferences' = 'WSReference'; 'XDTOPackages' = 'XDTOPackage'
-}
-
-function ConvertTo-RepoObjectName {
-	# Элемент списка → полное имя объекта для хранилища.
-	# Принимает полное имя («ОбщийМодуль.МойМодуль», «CommonModule.МойМодуль», «Конфигурация»)
-	# или путь к файлу из XML-выгрузки («CommonModules/МойМодуль/Ext/Module.bsl», «Configuration.xml»).
-	# Путь сводится к объекту верхнего уровня: «Documents/Заказ/Forms/Форма/Ext/Form/Module.bsl» → Document.Заказ.
-	# Возвращает $null для корня конфигурации.
-	param([Parameter(Mandatory)][string]$Item)
-
-	$s = $Item.Trim().Trim('"')
-	if ($s -imatch '^(Конфигурация|Configuration)$' -or $s -imatch '^Configuration\.xml$' -or $s -imatch '^Ext[\\/]') {
-		return $null
-	}
-	if ($s -match '[\\/]' -or $s -imatch '\.(xml|bsl)$') {
-		$parts = $s -split '[\\/]'
-		$folder = $parts[0]
-		if (-not $script:RepoTypeByFolder.ContainsKey($folder)) {
-			Write-Host "Ошибка: не удалось определить тип объекта по пути '$Item' (каталог '$folder')"
-			exit 1
-		}
-		if ($parts.Count -lt 2 -or -not $parts[1]) {
-			Write-Host "Ошибка: в пути '$Item' нет имени объекта"
-			exit 1
-		}
-		$name = $parts[1] -replace '\.xml$', ''
-		return "$($script:RepoTypeByFolder[$folder]).$name"
-	}
-	return $s
-}
-
-function New-RepoObjectsFile {
-	# Создаёт файл списка объектов для команд хранилища (-objects) и возвращает путь к нему.
-	# Objects — список через запятую (полные имена и/или пути из XML-выгрузки).
-	# Объекты берутся вместе с подчинёнными (формы, макеты), корень конфигурации — без подчинённых.
-	param([Parameter(Mandatory)][string]$Objects, [Parameter(Mandatory)][string]$Dir)
-
-	$root = $false
-	$names = New-Object System.Collections.Generic.List[string]
-	foreach ($item in ($Objects -split ',')) {
-		if (-not $item.Trim()) { continue }
-		$n = ConvertTo-RepoObjectName $item
-		if ($null -eq $n) { $root = $true }
-		elseif (-not $names.Contains($n)) { $names.Add($n) }
-	}
-	if (-not $root -and $names.Count -eq 0) {
-		Write-Host 'Ошибка: пустой список объектов'
-		exit 1
-	}
-
-	$lines = @('<?xml version="1.0" encoding="UTF-8"?>', '<Objects xmlns="http://v8.1c.ru/8.3/config/objects" version="1.0">')
-	if ($root) { $lines += "`t<Configuration includeChildObjects=`"false`"/>" }
-	foreach ($n in $names) {
-		$lines += "`t<Object fullName=`"$([Security.SecurityElement]::Escape($n))`" includeChildObjects=`"true`"/>"
-	}
-	$lines += '</Objects>'
-
-	$file = Join-Path $Dir 'objects.xml'
-	[IO.File]::WriteAllText($file, ($lines -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
-
-	Write-Host '  Объекты:'
-	if ($root) { Write-Host '    Конфигурация (корень, без подчинённых)' }
-	foreach ($n in $names) { Write-Host "    $n" }
-	return $file
-}
-
 function New-TempDir {
 	$d = Join-Path $env:TEMP ("1cbatch_" + [Guid]::NewGuid().ToString('N'))
 	New-Item -ItemType Directory -Path $d -Force | Out-Null
 	return $d
 }
 
-function Write-RepoErrorHint {
-	# Платформа при ошибке операции с хранилищем не всегда называет причину.
-	# Если операция с хранилищем даже не началась — чаще всего база не подключена к хранилищу.
-	if ($script:LastDesignerLog -match 'блокировки информационной базы') { return }
-	# Подсказка нужна, только если платформа не назвала причину: в логе одна строка «Ошибка …».
-	$lines = @($script:LastDesignerLog -split '\r?\n' | Where-Object { $_.Trim() })
-	if ($lines.Count -le 1 -and $script:LastDesignerLog -notmatch 'Начало операции с хранилищем') {
-		Write-Host 'Подсказка: операция с хранилищем не началась. Проверьте, что конфигурация (расширение) базы'
-		Write-Host 'подключена к хранилищу, а путь и пользователь хранилища в .1c-devbase.ps1 указаны верно.'
+function New-RepoObjectsFile {
+	# Файл списка объектов для команд хранилища (-Objects). Возвращает путь.
+	# Objects — имена через запятую, как их понимает платформа: Catalog.Валюты, Catalog.Валюты.Form.ФормаЭлемента.
+	# Configuration (Конфигурация) — корень конфигурации.
+	# WithChildren — вместе с подчинёнными объектами на всю глубину; иначе ровно указанный объект. К корню не применяется.
+	param([Parameter(Mandatory)][string]$Objects, [Parameter(Mandatory)][string]$Dir, [switch]$WithChildren)
+
+	$child = if ($WithChildren) { 'true' } else { 'false' }
+	$names = @($Objects -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+	if ($names.Count -eq 0) {
+		Write-Host 'Ошибка: пустой список объектов'
+		exit 1
+	}
+	$lines = @('<?xml version="1.0" encoding="UTF-8"?>', '<Objects xmlns="http://v8.1c.ru/8.3/config/objects" version="1.0">')
+	foreach ($n in $names) {
+		if ($n -imatch '^(Configuration|Конфигурация)$') {
+			# Корень — всегда без подчинённых: с ними это вся конфигурация.
+			$lines += "`t<Configuration includeChildObjects=`"false`"/>"
+		} else {
+			$lines += "`t<Object fullName=`"$([Security.SecurityElement]::Escape($n))`" includeChildObjects=`"$child`"/>"
+		}
+	}
+	$lines += '</Objects>'
+	$file = Join-Path $Dir 'objects.xml'
+	[IO.File]::WriteAllText($file, ($lines -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+
+	Write-Host "  Объекты$(if ($WithChildren) { ' (с подчинёнными)' }): $($names -join ', ')"
+	return $file
+}
+
+function Invoke-RepoOperation {
+	# Операция с хранилищем по списку объектов. Результат по каждому объекту — в логе платформы,
+	# код возврата фактического результата не отражает (захват не атомарен).
+	param([Parameter(Mandatory)][string]$Command, [string]$Objects, [string]$Extension,
+		[switch]$WithChildren, [string[]]$Extra = @(), [string[]]$Tail = @())
+	# Extra — ключи команды (до -Extension), Tail — следующие команды (например /UpdateDBCfg).
+
+	$repo = Get-RepoArgs $Extension
+	$tmp = New-TempDir
+	try {
+		$cmd = @($Command)
+		if ($Objects) { $cmd += @('-Objects', (New-RepoObjectsFile $Objects $tmp -WithChildren:$WithChildren)) }
+		$cmd += $Extra
+		if ($Extension) { $cmd += @('-Extension', $Extension) }
+		$cmd += $Tail
+		return (Invoke-Designer ($repo + $cmd))
+	} finally {
+		Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+	}
+}
+
+function Invoke-IncrementalDump {
+	# Инкрементальная выгрузка в папку после операции, изменившей базу. Возвращает код возврата.
+	param([Parameter(Mandatory)][string]$XmlDir, [string]$Extension)
+
+	Write-Host "Выгрузка изменений в $XmlDir..."
+	$a = @('/DumpConfigToFiles', $XmlDir, '-update', '-force')
+	if ($Extension) { $a += @('-Extension', $Extension) }
+	$code = Invoke-Designer $a
+	if ($code -eq 0) { Write-Host 'Выгрузка завершена' } else { Write-Host 'Ошибка выгрузки. Операция с хранилищем выполнена — её результат в логе выше.' }
+	return $code
+}
+
+function Write-NoDumpNote {
+	Write-Host 'Папка выгрузки не передана (-XmlDir): файлы на диске могли отстать от базы.'
+}
+
+function Test-RepoBound {
+	# Подключена ли база (расширение) к хранилищу из настроек — пробный захват несуществующего объекта.
+	# Ничего не захватывается: платформа отвечает «Загруженный список объектов пуст» (проверено на 8.3.27).
+	# Нужна перед получением изменений: у неподключённой базы /ConfigurationRepositoryUpdateCfg
+	# заменяет конфигурацию версией из хранилища. Ответ разбирается по тексту (русский интерфейс);
+	# не распознан — $false, получение не выполняется.
+	param([string]$Extension)
+
+	$repo = Get-RepoArgs $Extension
+	$tmp = New-TempDir
+	try {
+		$f = Join-Path $tmp 'probe.xml'
+		[IO.File]::WriteAllText($f, '<?xml version="1.0" encoding="UTF-8"?><Objects xmlns="http://v8.1c.ru/8.3/config/objects" version="1.0"><Object fullName="CommonModule.ПробаПодключения1cBatchНетТакогоОбъекта" includeChildObjects="false"/></Objects>', (New-Object System.Text.UTF8Encoding($true)))
+		$a = $repo + @('/ConfigurationRepositoryLock', '-Objects', $f)
+		if ($Extension) { $a += @('-Extension', $Extension) }
+		$all = @('DESIGNER') + (Get-IBArgs) + (Get-AuthArgs) + @('/DisableStartupDialogs') + $a + @('/Out', (Join-Path $tmp 'probe.log'))
+		Start-Process -FilePath $ONEC_PATH -ArgumentList (Format-ArgList $all) -NoNewWindow -Wait | Out-Null
+		$log = [string](Get-Content (Join-Path $tmp 'probe.log') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+		if ($log -match 'Загруженный список объектов пуст') { return $true }
+		Write-Host 'Проверка подключения к хранилищу не пройдена. Ответ платформы:'
+		Write-Host $log.Trim()
+		return $false
+	} finally {
+		Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+	}
+}
+
+# ============================================================
+# Что перезапишет инкрементальная выгрузка
+# ============================================================
+
+function Show-DumpChanges {
+	# Список объектов, которыми база отличается от выгрузки в папке, — без записи файлов.
+	# Сравнение — по ConfigDumpInfo.xml в папке. Возвращает код возврата.
+	param([Parameter(Mandatory)][string]$XmlDir, [string]$Extension)
+
+	$info = Join-Path $XmlDir 'ConfigDumpInfo.xml'
+	if (-not (Test-Path -LiteralPath $info)) {
+		Write-Host "Нет $info — сравнивать не с чем, выгрузка будет полной."
+		return 1
+	}
+	$tmp = New-TempDir
+	try {
+		$list = Join-Path $tmp 'changes.txt'
+		$a = @('/DumpConfigToFiles', (Join-Path $tmp 'dump'), '-getChanges', $list, '-configDumpInfoForChanges', (Resolve-Path -LiteralPath $info).ProviderPath)
+		if ($Extension) { $a += @('-Extension', $Extension) }
+		$code = Invoke-Designer $a
+		if ($code -ne 0) { Write-Host 'Ошибка получения списка изменений'; return $code }
+		$lines = @()
+		if (Test-Path $list) { $lines = @(Get-Content $list -Encoding UTF8 | Where-Object { $_.Trim() }) }
+		if ($lines.Count -eq 0) {
+			Write-Host 'Отличий нет: выгрузка ничего не перезапишет.'
+		} elseif ($lines.Count -eq 1 -and $lines[0].Trim() -eq 'FullDump') {
+			Write-Host 'FullDump: список получить нельзя — в базе удалены объекты, которые есть в выгрузке, или выгрузка несравнима.'
+			Write-Host 'Инкрементальная выгрузка перезапишет неизвестно что; удалённые объекты пропадут из папки.'
+		} else {
+			Write-Host 'Выгрузка перезапишет:'
+			$lines | ForEach-Object { Write-Host "  $_" }
+		}
+		return 0
+	} finally {
+		Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 	}
 }

@@ -1,7 +1,8 @@
 ﻿# Выгрузка конфигурации из базы в XML.
-# Использование: dump-config.ps1 <XML_DIR> [update]
+# Использование: dump-config.ps1 <XML_DIR> [update|changes]
 #   XML_DIR — каталог для выгрузки XML
 #   update  — (опционально) инкрементальная выгрузка (только изменения)
+#   changes — (опционально) только показать, что перезапишет инкрементальная выгрузка; файлы не пишутся
 # Требует .1c-devbase.ps1 в текущем каталоге.
 param(
 	[Parameter(Mandatory, Position = 0)][string]$XmlDir,
@@ -9,6 +10,12 @@ param(
 )
 . "$PSScriptRoot\_common.ps1"
 . (Get-DevBasePath)
+
+if ($Mode -and $Mode -notin @('update', 'changes')) {
+	Write-Host "Ошибка: неизвестный режим '$Mode' (допустимо: update, changes)"
+	exit 1
+}
+if ($Mode -ieq 'changes') { exit (Show-DumpChanges $XmlDir) }
 
 $dump = @()
 if ($Mode -ieq 'update') {
