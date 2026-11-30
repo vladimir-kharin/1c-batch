@@ -23,6 +23,7 @@ function Get-DevBasePath {
 	}
 	Write-Host 'Ошибка: не найден .1c-devbase.ps1 (искал в корне проекта и в tools\)'
 	Write-Host 'Скопируйте .1c-devbase.ps1.example как .1c-devbase.ps1 (в корень проекта или в tools\) и заполните'
+	Write-Host 'Порядок настройки для агента: references\setup.md в папке навыка'
 	exit 1
 }
 
