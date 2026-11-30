@@ -1,8 +1,9 @@
 ﻿# Выгрузка расширения конфигурации из базы в XML.
-# Использование: dump-extension.ps1 <XML_DIR> <EXT_NAME> [update]
+# Использование: dump-extension.ps1 <XML_DIR> <EXT_NAME> [full|changes]
 #   XML_DIR  — каталог для выгрузки XML
 #   EXT_NAME — имя расширения в базе
-#   update   — (опционально) инкрементальная выгрузка (только изменения)
+#   по умолчанию — инкрементальная выгрузка (только изменения; update — то же самое)
+#   full     — (опционально) полная выгрузка
 #   changes  — (опционально) только показать, что перезапишет инкрементальная выгрузка; файлы не пишутся
 # Требует .1c-devbase.ps1 в текущем каталоге.
 param(
@@ -13,8 +14,8 @@ param(
 . "$PSScriptRoot\_common.ps1"
 . (Get-DevBasePath)
 
-if ($Mode -and $Mode -notin @('update', 'changes')) {
-	Write-Host "Ошибка: неизвестный режим '$Mode' (допустимо: update, changes)"
+if ($Mode -and $Mode -notin @('full', 'update', 'changes')) {
+	Write-Host "Ошибка: неизвестный режим '$Mode' (допустимо: full, changes)"
 	exit 1
 }
 if ($Mode -ieq 'changes') { exit (Show-DumpChanges $XmlDir $ExtName) }
@@ -24,11 +25,11 @@ Write-Host "  Результат: $XmlDir"
 Write-Host "  Расширение: $ExtName"
 
 $upd = @()
-if ($Mode -ieq 'update') {
-	$upd = @('-update')
-	Write-Host '  Режим: инкрементальная'
-} else {
+if ($Mode -ieq 'full') {
 	Write-Host '  Режим: полная'
+} else {
+	$upd = @('-update', '-force')
+	Write-Host '  Режим: инкрементальная'
 }
 
 $code = Invoke-Designer (@('/DumpConfigToFiles', $XmlDir, '-Extension', $ExtName) + $upd)
