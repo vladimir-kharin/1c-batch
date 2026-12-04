@@ -7,7 +7,7 @@ REM Выгрузка конфигурации из базы в XML
 REM
 REM Параметры:
 REM   %1 - каталог для выгрузки XML
-REM   %2 - (опционально) "update" для инкрементальной выгрузки
+REM   %2 - (опционально) "full" для полной выгрузки; по умолчанию инкрементальная
 REM
 REM Требует: .1c-devbase.bat в текущем каталоге
 REM ============================================================
@@ -21,11 +21,11 @@ if not exist ".1c-devbase.bat" (
 call .\.1c-devbase.bat
 
 if "%~1"=="" (
-    echo Использование: dump-config.bat ^<XML_DIR^> [update]
+    echo Использование: dump-config.bat ^<XML_DIR^> [full]
     echo.
     echo Примеры:
-    echo   Полная выгрузка:        dump-config.bat "src\cf"
-    echo   Инкрементальная:        dump-config.bat "src\cf" update
+    echo   Инкрементальная:        dump-config.bat "src\cf"
+    echo   Полная выгрузка:        dump-config.bat "src\cf" full
     exit /b 1
 )
 
@@ -49,11 +49,11 @@ if not "%ONEC_PASSWORD%"=="" set AUTH_PARAMS=!AUTH_PARAMS! /P"%ONEC_PASSWORD%"
 
 REM Формируем параметры выгрузки
 set "DUMP_PARAMS="
-if /i "%UPDATE_MODE%"=="update" (
+if /i "%UPDATE_MODE%"=="full" (
+    echo Полная выгрузка конфигурации...
+) else (
     set "DUMP_PARAMS=-update -force"
     echo Инкрементальная выгрузка конфигурации...
-) else (
-    echo Полная выгрузка конфигурации...
 )
 echo   Результат: %XML_DIR%
 

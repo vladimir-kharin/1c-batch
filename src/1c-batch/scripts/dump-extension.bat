@@ -8,7 +8,7 @@ REM
 REM Параметры:
 REM   %1 - каталог для выгрузки XML
 REM   %2 - имя расширения
-REM   %3 - (опционально) "update" для инкрементальной выгрузки
+REM   %3 - (опционально) "full" для полной выгрузки; по умолчанию инкрементальная
 REM
 REM Требует: .1c-devbase.bat в текущем каталоге
 REM ============================================================
@@ -22,20 +22,20 @@ if not exist ".1c-devbase.bat" (
 call .\.1c-devbase.bat
 
 if "%~2"=="" (
-    echo Использование: dump-extension.bat ^<XML_DIR^> ^<EXT_NAME^> [update]
+    echo Использование: dump-extension.bat ^<XML_DIR^> ^<EXT_NAME^> [full]
     echo.
     echo Примеры:
-    echo   Полная выгрузка:         dump-extension.bat "src\cfe\МоёРасширение" "МоёРасширение"
-    echo   Инкрементальная выгрузка: dump-extension.bat "src\cfe\МоёРасширение" "МоёРасширение" update
+    echo   Инкрементальная выгрузка: dump-extension.bat "src\cfe\МоёРасширение" "МоёРасширение"
+    echo   Полная выгрузка:         dump-extension.bat "src\cfe\МоёРасширение" "МоёРасширение" full
     exit /b 1
 )
 
 set "XML_DIR=%~1"
 set "EXT_NAME=%~2"
-set "UPDATE_MODE=0"
+set "UPDATE_MODE=1"
 
-if /i "%~3"=="update" (
-    set "UPDATE_MODE=1"
+if /i "%~3"=="full" (
+    set "UPDATE_MODE=0"
 )
 
 REM Определяем тип подключения: сервер или файловая база
@@ -59,7 +59,7 @@ echo   Расширение: %EXT_NAME%
 
 set "UPDATE_PARAMS="
 if "%UPDATE_MODE%"=="1" (
-    set "UPDATE_PARAMS=-update"
+    set "UPDATE_PARAMS=-update -force"
     echo   Режим: инкрементальная
 ) else (
     echo   Режим: полная
