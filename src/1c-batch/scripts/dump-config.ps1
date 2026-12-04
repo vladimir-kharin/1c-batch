@@ -27,7 +27,7 @@ if ($Mode -ieq 'full') {
 }
 Write-Host "  Результат: $XmlDir"
 
-$code = Invoke-Designer (@('/DumpConfigToFiles', $XmlDir) + $dump)
+$code = Invoke-Designer (@('/DumpConfigToFiles', $XmlDir) + $dump) -BriefOnSuccess
 
 if ($code -eq 0) {
 	Write-Host 'Выгрузка завершена успешно'

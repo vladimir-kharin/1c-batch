@@ -72,7 +72,9 @@ function Invoke-Designer {
 	#     передаётся без порчи кириллицы.
 	# Диагностика конфигуратора пишется в /Out лог и выводится в консоль;
 	# текст лога остаётся в $script:LastDesignerLog для разбора вызывающим скриптом.
-	param([Parameter(Mandatory)][string[]]$CommandArgs)
+	# BriefOnSuccess — при коде 0 печатать от длинного лога только начало и конец (выгрузка: служебные
+	# предупреждения со списками имён); при ошибке лог печатается как обычно. Решение — по коду и числу строк.
+	param([Parameter(Mandatory)][string[]]$CommandArgs, [switch]$BriefOnSuccess)
 
 	$tempDir = Join-Path $env:TEMP ("1cbatch_" + [Guid]::NewGuid().ToString('N'))
 	New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
@@ -84,16 +86,36 @@ function Invoke-Designer {
 		if (Test-Path $outFile) {
 			$log = (Get-Content $outFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
 			if ($log) { $script:LastDesignerLog = $log }
-			if ($log) {
-				Write-Host '--- Лог конфигуратора ---'
-				Write-Host $log.TrimEnd()
-				Write-Host '--- Конец лога ---'
-			}
+			if ($log -and $BriefOnSuccess -and $proc.ExitCode -eq 0) { Write-DesignerLog $log -MaxLines 8 -Head 3 -Tail 3 }
+			elseif ($log) { Write-DesignerLog $log }
 		}
 		return $proc.ExitCode
 	} finally {
 		if (Test-Path $tempDir) { Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
 	}
+}
+
+function Write-DesignerLog {
+	# Вывод лога конфигуратора. Короткий — целиком. Длинный (например, получение тысяч объектов
+	# из хранилища) — начало и конец, полный текст сохраняется в файл, путь печатается.
+	# Решение только по числу строк: текст лога скрипт не разбирает.
+	param([Parameter(Mandatory)][string]$Log, [int]$MaxLines = 100, [int]$Head = 20, [int]$Tail = 40,
+		[string]$Title = 'Лог конфигуратора', [string]$EndTitle = 'Конец лога')
+
+	$lines = $Log.TrimEnd() -split "\r?\n"
+	Write-Host "--- $Title ---"
+	if ($lines.Count -le $MaxLines) {
+		Write-Host ($lines -join "`n")
+	} else {
+		$dir = Join-Path $env:TEMP '1cbatch-logs'
+		New-Item -ItemType Directory -Path $dir -Force | Out-Null
+		$file = Join-Path $dir ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 6) + '.log')
+		[IO.File]::WriteAllText($file, $Log, (New-Object System.Text.UTF8Encoding($true)))
+		Write-Host ($lines[0..($Head - 1)] -join "`n")
+		Write-Host "... пропущено строк: $($lines.Count - $Head - $Tail) из $($lines.Count). Полный текст: $file"
+		Write-Host ($lines[($lines.Count - $Tail)..($lines.Count - 1)] -join "`n")
+	}
+	Write-Host "--- $EndTitle ---"
 }
 
 # ============================================================
@@ -198,8 +220,9 @@ function Invoke-IncrementalDump {
 	Write-Host "Выгрузка изменений в $XmlDir..."
 	$a = @('/DumpConfigToFiles', $XmlDir, '-update', '-force')
 	if ($Extension) { $a += @('-Extension', $Extension) }
-	$code = Invoke-Designer $a
-	if ($code -eq 0) { Write-Host 'Выгрузка завершена' } else { Write-Host 'Ошибка выгрузки. Операция с хранилищем выполнена — её результат в логе выше.' }
+	$code = Invoke-Designer $a -BriefOnSuccess
+	# Выгрузка идёт и после операции с кодом 1: захват не атомарен, часть объектов могла прийти из хранилища.
+	if ($code -eq 0) { Write-Host 'Выгрузка завершена' } else { Write-Host 'Выгрузка не выполнена — причина в её логе. Что сделала операция с хранилищем, смотрите в логе операции выше.' }
 	return $code
 }
 
@@ -211,8 +234,11 @@ function Test-RepoBound {
 	# Подключена ли база (расширение) к хранилищу из настроек — пробный захват несуществующего объекта.
 	# Ничего не захватывается: платформа отвечает «Загруженный список объектов пуст» (проверено на 8.3.27).
 	# Нужна перед получением изменений: у неподключённой базы /ConfigurationRepositoryUpdateCfg
-	# заменяет конфигурацию версией из хранилища. Ответ разбирается по тексту (русский интерфейс);
-	# не распознан — $false, получение не выполняется.
+	# (даже по одному объекту) молча, с кодом 0, заменяет всю конфигурацию версией из хранилища,
+	# а /UpdateDBCfg затем удаляет таблицы её объектов. По коду не отличить: пробный захват даёт 1,
+	# отчёт хранилища — 0 и у подключённой, и у неподключённой базы (проверено 03.12.2026, 8.3.27).
+	# Поэтому — единственный в навыке разбор текста (русский интерфейс); не распознан — $false,
+	# получение не выполняется, ответ платформы показывается.
 	param([string]$Extension)
 
 	$repo = Get-RepoArgs $Extension
@@ -224,7 +250,7 @@ function Test-RepoBound {
 		if ($Extension) { $a += @('-Extension', $Extension) }
 		$all = @('DESIGNER') + (Get-IBArgs) + (Get-AuthArgs) + @('/DisableStartupDialogs') + $a + @('/Out', (Join-Path $tmp 'probe.log'))
 		Start-Process -FilePath $ONEC_PATH -ArgumentList (Format-ArgList $all) -NoNewWindow -Wait | Out-Null
-		$log = [string](Get-Content (Join-Path $tmp 'probe.log') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+		$log = "$(Get-Content (Join-Path $tmp 'probe.log') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)"
 		if ($log -match 'Загруженный список объектов пуст') { return $true }
 		Write-Host 'Проверка подключения к хранилищу не пройдена. Ответ платформы:'
 		Write-Host $log.Trim()

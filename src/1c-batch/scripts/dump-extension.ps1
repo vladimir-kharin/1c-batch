@@ -32,7 +32,7 @@ if ($Mode -ieq 'full') {
 	Write-Host '  Режим: инкрементальная'
 }
 
-$code = Invoke-Designer (@('/DumpConfigToFiles', $XmlDir, '-Extension', $ExtName) + $upd)
+$code = Invoke-Designer (@('/DumpConfigToFiles', $XmlDir, '-Extension', $ExtName) + $upd) -BriefOnSuccess
 
 if ($code -eq 0) {
 	Write-Host 'Выгрузка завершена успешно'

@@ -3,6 +3,8 @@
 # Использование:
 #   detect-env.ps1          — установленные платформы и базы из списков окна запуска
 #                             (+ запомненные конфигуратором адреса хранилищ по каждой базе)
+#   detect-env.ps1 -Base <часть имени> — то же, но только базы, у которых имя, имя на сервере
+#                             или путь содержат эту строку (без учёта регистра)
 #   detect-env.ps1 -Probe   — по .1c-devbase.ps1 текущего каталога: расширения базы и ответы платформы
 #                             на пробные команды хранилища для конфигурации и каждого расширения
 #
@@ -12,6 +14,7 @@
 # (формулировки зависят от версии и языка платформы).
 param(
 	[switch]$Probe,
+	[string]$Base,
 	[int]$TimeoutSec = 300
 )
 . "$PSScriptRoot\_common.ps1"
@@ -259,7 +262,7 @@ function Invoke-DesignerQuiet([string[]]$CommandArgs) {
 			$code = 'timeout'
 		}
 		$log = ''
-		if (Test-Path $outFile) { $log = [string](Get-Content $outFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue) }
+		if (Test-Path $outFile) { $log = "$(Get-Content $outFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)" }
 		$log = $log.Trim()
 		if ($code -eq 'timeout') { $log = ("конфигуратор не завершился за $($script:DesignerTimeoutSec) с и остановлен: возможно, база открыта монопольно или 1С показала окно с вопросом. " + $log).Trim() }
 		return [pscustomobject]@{ code = $code; log = $log }
@@ -346,6 +349,9 @@ if (-not $Probe) {
 		$_ | Add-Member -NotePropertyName repoHints -NotePropertyValue (Get-RepoHints $_.id) -PassThru
 	})
 	$bases += @(Get-ClusterBases $bases)
+	if ($Base) {
+		$bases = @($bases | Where-Object { ($_.name, $_.connect.ref, $_.connect.path) -join '|' -like "*$Base*" })
+	}
 	$agents = @()
 	try { $agents = @(Get-CimInstance Win32_Service -ErrorAction Stop | Where-Object { $_.PathName -match 'ragent\.exe' } | ForEach-Object { [pscustomobject]@{ Status = $(if ($_.State -eq 'Running') { 'Running' } else { $_.State }) } }) } catch { }
 	[pscustomobject]@{
@@ -353,7 +359,7 @@ if (-not $Probe) {
 		bases         = $bases
 		serverRunning = $(if ($agents) { [bool]($agents | Where-Object { $_.Status -eq 'Running' }) } else { $null })
 		note          = 'source: user — список окна запуска пользователя, путь к .v8i — общий список, cluster — реестр локального кластера (в окне запуска не зарегистрирована). web-базы (connect.type=web) пакетный режим не поддерживает; repoHints — последние введённые в конфигураторе адрес и пользователь хранилища, не факт подключения; serverRunning=false — служба сервера 1С остановлена, серверные базы недоступны'
-	} | ConvertTo-Json -Depth 8
+	} | ConvertTo-Json -Depth 8 -Compress
 	exit 0
 }
 
@@ -403,5 +409,5 @@ foreach ($n in $extNames) {
 	extensions    = $exts
 	repoHints     = (Get-RepoHints (Find-BaseId))
 	note          = 'ответы платформы не истолкованы: значение code и log определи по таблице в конце references\setup.md, незнакомый текст — по смыслу'
-} | ConvertTo-Json -Depth 8
+} | ConvertTo-Json -Depth 8 -Compress
 exit 0
