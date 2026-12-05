@@ -226,6 +226,26 @@ function Invoke-IncrementalDump {
 	return $code
 }
 
+function Invoke-ObjectsDump {
+	# Выгрузка названных объектов из базы (-listFile): их файлы перезаписываются версией базы,
+	# остальные файлы папки не трогаются. Имена — как в выводе changes. Возвращает код возврата.
+	param([Parameter(Mandatory)][string]$XmlDir, [Parameter(Mandatory)][string]$Objects, [string]$Extension)
+
+	$names = @($Objects -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+	if ($names.Count -eq 0) { Write-Host 'Ошибка: пустой список объектов'; return 1 }
+	Write-Host "  Объекты: $($names -join ', ')"
+	$tmp = New-TempDir
+	try {
+		$list = Join-Path $tmp 'list.txt'
+		[IO.File]::WriteAllText($list, ($names -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+		$a = @('/DumpConfigToFiles', $XmlDir, '-listFile', $list)
+		if ($Extension) { $a += @('-Extension', $Extension) }
+		return (Invoke-Designer $a -BriefOnSuccess)
+	} finally {
+		Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+	}
+}
+
 function Write-NoDumpNote {
 	Write-Host 'Папка выгрузки не передана (-XmlDir): файлы на диске могли отстать от базы.'
 }
