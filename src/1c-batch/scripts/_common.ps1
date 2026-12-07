@@ -250,36 +250,6 @@ function Write-NoDumpNote {
 	Write-Host 'Папка выгрузки не передана (-XmlDir): файлы на диске могли отстать от базы.'
 }
 
-function Test-RepoBound {
-	# Подключена ли база (расширение) к хранилищу из настроек — пробный захват несуществующего объекта.
-	# Ничего не захватывается: платформа отвечает «Загруженный список объектов пуст» (проверено на 8.3.27).
-	# Нужна перед получением изменений: у неподключённой базы /ConfigurationRepositoryUpdateCfg
-	# (даже по одному объекту) молча, с кодом 0, заменяет всю конфигурацию версией из хранилища,
-	# а /UpdateDBCfg затем удаляет таблицы её объектов. По коду не отличить: пробный захват даёт 1,
-	# отчёт хранилища — 0 и у подключённой, и у неподключённой базы (проверено 03.12.2026, 8.3.27).
-	# Поэтому — единственный в навыке разбор текста (русский интерфейс); не распознан — $false,
-	# получение не выполняется, ответ платформы показывается.
-	param([string]$Extension)
-
-	$repo = Get-RepoArgs $Extension
-	$tmp = New-TempDir
-	try {
-		$f = Join-Path $tmp 'probe.xml'
-		[IO.File]::WriteAllText($f, '<?xml version="1.0" encoding="UTF-8"?><Objects xmlns="http://v8.1c.ru/8.3/config/objects" version="1.0"><Object fullName="CommonModule.ПробаПодключения1cBatchНетТакогоОбъекта" includeChildObjects="false"/></Objects>', (New-Object System.Text.UTF8Encoding($true)))
-		$a = $repo + @('/ConfigurationRepositoryLock', '-Objects', $f)
-		if ($Extension) { $a += @('-Extension', $Extension) }
-		$all = @('DESIGNER') + (Get-IBArgs) + (Get-AuthArgs) + @('/DisableStartupDialogs') + $a + @('/Out', (Join-Path $tmp 'probe.log'))
-		Start-Process -FilePath $ONEC_PATH -ArgumentList (Format-ArgList $all) -NoNewWindow -Wait | Out-Null
-		$log = "$(Get-Content (Join-Path $tmp 'probe.log') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)"
-		if ($log -match 'Загруженный список объектов пуст') { return $true }
-		Write-Host 'Проверка подключения к хранилищу не пройдена. Ответ платформы:'
-		Write-Host $log.Trim()
-		return $false
-	} finally {
-		Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-	}
-}
-
 # ============================================================
 # Что перезапишет инкрементальная выгрузка
 # ============================================================
